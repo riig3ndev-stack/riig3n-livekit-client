@@ -42,11 +42,26 @@ class TrackBitrateInfo {
   rtc.RTCRtpTransceiver? transceiver;
   String codec;
   int maxbr;
+
+  /// RiiG3N: the start as a share of [maxbr] (SVC: [startBitrateForSVC] as
+  /// before; an explicit start bitrate: 1.0).
+  double startFactor;
+
+  /// RiiG3N: an explicit start bitrate (startBitrateKbps): every payload of
+  /// the codec, in the offer and in the answer. false: the SVC path exactly
+  /// as before.
+  bool riigStart;
+
+  /// RiiG3N: the m-section (mid) of our offer this track was found in, so
+  /// the remote answer's matching section gets the same start bitrate.
+  String? riigMid;
   TrackBitrateInfo({
     required this.cid,
     required this.transceiver,
     required this.codec,
     required this.maxbr,
+    this.startFactor = startBitrateForSVC,
+    this.riigStart = false,
   });
 }
 
@@ -121,7 +136,15 @@ class Transport extends Disposable {
     }
 
     try {
-      await pc.setRemoteDescription(sd);
+      // RiiG3N: the answer to our offer carries the same start bitrate for
+      // the tracks that asked for one (matched by mid). Any problem: the
+      // answer exactly as received.
+      final munged = sd.type == 'answer' ? riigMungeAnswer(sd.sdp, _bitrateTrackers) : null;
+      if (munged != null) {
+        await setMungedSDP(sd: sd, munged: munged, remote: true);
+      } else {
+        await pc.setRemoteDescription(sd);
+      }
     } catch (e) {
       logger.warning('[$objectId] setRemoteDescription() failed with error: $e');
     }
@@ -185,6 +208,13 @@ class Transport extends Disposable {
         // mung sdp for codec bitrate setting that can't apply by sendEncoding
         for (var trackbr in _bitrateTrackers) {
           if (media['msid'] == null || trackbr.cid == null || !(media['msid'] as String).contains(trackbr.cid!)) {
+            continue;
+          }
+
+          // RiiG3N: an explicit start bitrate: every payload type of the
+          // codec (H.264 has several), remembered for the answer.
+          if (trackbr.riigStart) {
+            riigMungeOfferMedia(media, trackbr);
             continue;
           }
 
@@ -327,5 +357,64 @@ class Transport extends Disposable {
       logger.warning('unable to set ${sd.type}, error: $e, sdp: ${sd.sdp}');
       rethrow;
     }
+  }
+}
+
+/// RiiG3N: x-google-start-bitrate on every fmtp of [trackbr]'s codec in this
+/// m-section (never twice). True: something was added. Never throws.
+bool riigAddStartBitrate(Map media, TrackBitrateInfo trackbr) {
+  try {
+    final payloads = <Object?>{};
+    for (final rtp in (media['rtp'] as List? ?? const [])) {
+      if (rtp is Map && '${rtp['codec']}'.toUpperCase() == trackbr.codec.toUpperCase()) {
+        payloads.add(rtp['payload']);
+      }
+    }
+    if (payloads.isEmpty) return false;
+    var added = false;
+    for (final fmtp in (media['fmtp'] as List? ?? const [])) {
+      if (fmtp is! Map || !payloads.contains(fmtp['payload'])) continue;
+      final config = '${fmtp['config'] ?? ''}';
+      if (config.contains('x-google-start-bitrate')) continue;
+      fmtp['config'] = '$config;x-google-start-bitrate=${(trackbr.maxbr * trackbr.startFactor).toInt()}';
+      added = true;
+    }
+    return added;
+  } catch (_) {
+    return false;
+  }
+}
+
+/// RiiG3N: our offer's m-section for [trackbr]: the start bitrate added and
+/// its mid remembered for the answer (each offer, so a renegotiation that
+/// moves the track updates it). Never throws.
+void riigMungeOfferMedia(Map media, TrackBitrateInfo trackbr) {
+  try {
+    final mid = media['mid'];
+    trackbr.riigMid = mid == null ? null : '$mid';
+    riigAddStartBitrate(media, trackbr);
+  } catch (_) {}
+}
+
+/// RiiG3N: the remote answer with the start bitrate added for [trackers]
+/// (matched by the mid found in our offer); null when nothing changes or on any
+/// error (the answer is then used exactly as received).
+String? riigMungeAnswer(String? sdp, List<TrackBitrateInfo> trackers) {
+  if (sdp == null || !trackers.any((t) => t.riigStart)) return null;
+  try {
+    final parsed = sdp_transform.parse(sdp);
+    var changed = false;
+    for (final media in (parsed['media'] as List? ?? const [])) {
+      if (media is! Map || media['type'] != 'video') continue;
+      for (final trackbr in trackers) {
+        if (!trackbr.riigStart) continue;
+        final mid = trackbr.riigMid;
+        if (mid == null || '${media['mid']}' != mid) continue;
+        if (riigAddStartBitrate(media, trackbr)) changed = true;
+      }
+    }
+    return changed ? sdp_transform.write(parsed, null) : null;
+  } catch (_) {
+    return null;
   }
 }

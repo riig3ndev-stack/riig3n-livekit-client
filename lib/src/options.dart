@@ -258,6 +258,11 @@ class VideoPublishOptions extends PublishOptions {
 
   final BackupVideoCodec backupVideoCodec;
 
+  /// RiiG3N: the send-side bandwidth estimate's start (kbps), written as
+  /// x-google-start-bitrate for this track's codec. null: WebRTC's default
+  /// (unchanged behaviour).
+  final int? startBitrateKbps;
+
   const VideoPublishOptions(
       {super.name,
       super.stream,
@@ -269,7 +274,8 @@ class VideoPublishOptions extends PublishOptions {
       this.screenShareSimulcastLayers = const [],
       this.backupVideoCodec = defualtBackupVideoCodec,
       this.scalabilityMode,
-      this.degradationPreference});
+      this.degradationPreference,
+      this.startBitrateKbps});
 
   VideoPublishOptions copyWith({
     VideoEncoding? videoEncoding,
@@ -283,6 +289,7 @@ class VideoPublishOptions extends PublishOptions {
     String? scalabilityMode,
     String? name,
     String? stream,
+    int? startBitrateKbps,
   }) =>
       VideoPublishOptions(
         videoEncoding: videoEncoding ?? this.videoEncoding,
@@ -296,6 +303,7 @@ class VideoPublishOptions extends PublishOptions {
         scalabilityMode: scalabilityMode ?? this.scalabilityMode,
         name: name ?? this.name,
         stream: stream ?? this.stream,
+        startBitrateKbps: startBitrateKbps ?? this.startBitrateKbps,
       );
 
   @override

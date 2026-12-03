@@ -372,6 +372,15 @@ class LocalParticipant extends Participant<LocalTrackPublication> {
             transceiver: track.transceiver,
             codec: options.videoCodec,
             maxbr: encodings![0].maxBitrate! ~/ 1000));
+      } else if ((options.startBitrateKbps ?? 0) > 0) {
+        // RiiG3N: a start bitrate for any codec (H.264).
+        room.engine.publisher?.setTrackBitrateInfo(TrackBitrateInfo(
+            cid: track.getCid(),
+            transceiver: track.transceiver,
+            codec: options.videoCodec,
+            maxbr: options.startBitrateKbps!,
+            startFactor: 1.0,
+            riigStart: true));
       }
 
       await room.engine.negotiate();
@@ -473,6 +482,15 @@ class LocalParticipant extends Participant<LocalTrackPublication> {
             transceiver: track.transceiver,
             codec: publishOptions.videoCodec,
             maxbr: encodings![0].maxBitrate! ~/ 1000));
+      } else if ((publishOptions.startBitrateKbps ?? 0) > 0) {
+        // RiiG3N: a start bitrate for any codec (H.264).
+        room.engine.publisher?.setTrackBitrateInfo(TrackBitrateInfo(
+            cid: track.getCid(),
+            transceiver: track.transceiver,
+            codec: publishOptions.videoCodec,
+            maxbr: publishOptions.startBitrateKbps!,
+            startFactor: 1.0,
+            riigStart: true));
       }
 
       await room.engine.negotiate();
