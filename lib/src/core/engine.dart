@@ -1209,7 +1209,17 @@ class Engine extends Disposable with EventsEmittable<EngineEvent> {
     required Iterable<lk_rtc.TrackPublishedResponse>? publishTracks,
     required List<String> trackSidsDisabled,
   }) async {
-    final previousAnswer = (await subscriber?.pc.getLocalDescription())?.toPBType();
+    // RiiG3N: the subscriber connection can already be closed here (its native
+    // object gone), and getLocalDescription then throws. This method is not
+    // awaited by its caller, so the error was uncaught. Send no previous answer
+    // instead, as when there is no subscriber.
+    lk_rtc.SessionDescription? previousAnswer;
+    try {
+      previousAnswer = (await subscriber?.pc.getLocalDescription())?.toPBType();
+    } catch (err) {
+      logger.warning('sendSyncState: getLocalDescription failed with error: $err');
+      previousAnswer = null;
+    }
 
     // Build data channel receive states for reliability
     final dataChannelReceiveStates = <lk_rtc.DataChannelReceiveState>[];
